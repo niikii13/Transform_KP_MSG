@@ -251,6 +251,9 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 .input-panel .muted{margin-top:6px}
 .input-grid{margin-top:12px}
 .extras-grid{grid-template-columns:minmax(0,1fr)}
+.wall-fields{display:grid;gap:12px}
+.wall-fields .form-grid{margin:0}
+.wall-fields .muted{margin:0}
 .column-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 32px;gap:8px;align-items:end;margin-top:10px}
 .column-row input{width:100%}
 .column-label{display:flex;align-items:center;justify-content:space-between;gap:3px;font-weight:700}
@@ -311,6 +314,13 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
       </div>
       <p id="status" class="status" role="status" aria-live="polite"></p>
     </section>
+    <section class="panel input-panel" aria-labelledby="reference-title">
+      <h2 id="reference-title">Реквизиты КП</h2>
+      <div class="form-grid input-grid">
+        <label>Исх. №<input type="text" id="reference-number" maxlength="45" placeholder="32"></label>
+        <label>Дата<input type="date" id="reference-date" min="1900-01-01" max="9999-12-31"></label>
+      </div>
+    </section>
     <section class="panel input-panel" id="columns-details" aria-labelledby="columns-title">
       <h2 id="columns-title">Железобетонные колонны</h2>
       <p class="muted">Введите высоту в миллиметрах и количество в штуках. Для каждой высоты добавьте строку.</p>
@@ -324,7 +334,14 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
         <label>Окна, м²<input type="number" id="windows" value="0" min="0" step="any" inputmode="decimal"></label>
         <label>Двери, шт.<input type="number" id="doors" value="0" min="0" step="1" inputmode="numeric"></label>
         <label>Шеф-монтаж, суток<input type="number" id="supervision-days" value="0" min="0" step="1" inputmode="numeric"></label>
-        <label id="wall-area-field" hidden>Площадь стен, м²<input type="number" id="wall-area" min="0" step="any" inputmode="decimal" required></label>
+        <div class="wall-fields" id="wall-area-field" hidden>
+          <div class="form-grid extras-grid">
+            <label>Общая высота здания, м<input type="number" id="wall-height" min="0.001" step="any" inputmode="decimal" required aria-describedby="wall-height-help"></label>
+            <label>Площадь стен, м²<input type="number" id="wall-area" min="0" step="any" inputmode="decimal" aria-describedby="wall-area-help"></label>
+          </div>
+          <p id="wall-height-help" class="muted">Укажите высоту до верхней точки здания по эскизу.</p>
+          <p id="wall-area-help" class="muted">Оставьте поле площади пустым для расчёта по общей высоте.</p>
+        </div>
       </div>
     </section>
     <section class="panel input-panel" aria-labelledby="delivery-title">
@@ -609,6 +626,19 @@ async function importOffer(file) {
   const address=[...rows.get(labels[0].row)].filter(([col])=>col>labels[0].col).sort((a,b)=>a[0]-b[0])[0]?.[1];
   if (typeof address!=='string' || !address.trim()) throw Error('После подписи места строительства не найден адрес.');
   const city=readCity(address);
+  const totalHeights=new Set();
+  for(const {value,row,col} of cells.values()){
+    if(row>50 || typeof value!=='string') continue;
+    const label=normalize(value);
+    if(!/^(?:(?:общая|полная|габаритная) высота(?: здания| объекта)?|высота (?:здания|объекта) (?:общая|полная|габаритная))(?=$|[\s(:,])/u.test(label)) continue;
+    const inline=value.match(/:\s*(.+)$/u)?.[1];
+    const next=[...rows.get(row)].filter(([index])=>index>col).sort((a,b)=>a[0]-b[0])[0]?.[1];
+    const measurement=String(inline ?? next ?? '').trim().match(/^(\d+(?:[,.]\d+)?)\s*(мм|см|м)?\.?$/iu);
+    if(!measurement) continue;
+    const unit=measurement[2]?.toLowerCase() || label.match(/(?:^|[\s(,])(мм|см|м)(?=\)|,|$)/u)?.[1];
+    const height=Number(measurement[1].replace(',','.'))/(unit==='мм' ? 1000 : unit==='см' ? 100 : 1);
+    if(Number.isFinite(height) && height>=dims[2]) totalHeights.add(height);
+  }
   const values={
     E2:dims[0],E3:dims[1],E4:dims[2],E6:projectCost,E33:area,
     E34:sumRows(roof,square,'Кровля'),E35:sumRows(walls,square,'Стены'),
@@ -620,7 +650,8 @@ async function importOffer(file) {
   const stringsInHeader=[...cells.values()].filter(c=>c.row<=50 && typeof c.value==='string').map(c=>c.value.trim());
   const reference=stringsInHeader.find(x=>/^исх\./i.test(x) && !x.includes('__')) || '';
   const recipient=stringsInHeader.find(x=>/^руководителю(?:\s|$)/i.test(x)) || '';
-  return {values,city,sketches,openings:openValues,reference,recipient,usedProjectDefault:!projects.length};
+  const totalHeight=totalHeights.size===1 ? [...totalHeights][0] : null;
+  return {values,city,sketches,openings:openValues,reference,recipient,totalHeight,usedProjectDefault:!projects.length};
 }
 function imageFromBytes(bytes) {
   if (bytes.length>20*1024*1024) throw Error('Размер каждого эскиза должен быть до 20 МБ.');
@@ -811,7 +842,7 @@ async function exportBook(overrides, sketchFiles) {
       if(sid===0) {
         const dimension=descendants(xml,'dimension')[0];
         const last=Math.max(...rows.keys());
-        dimension?.setAttribute('ref','A1:W'+last);
+        dimension?.setAttribute('ref','A1:Z'+last);
       }
       if(sid>=5) {
         const variant=variants.find(v=>v.id===sid);
@@ -901,11 +932,27 @@ function resetColumns(){
   addColumn();
 }
 const currentVariant=()=>variants[selected];
+const wallAreaText='Оставьте поле площади пустым для расчёта по общей высоте.';
+function referenceFields(){
+  const number=$('reference-number').value.trim(), date=$('reference-date');
+  return {number,date:date.validity.valid ? date.value : ''};
+}
+function importReference(reference){
+  const parts=reference.match(/^исх\.\s*№\s*(.+?)\s+от\s+(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})(?!\d)/iu);
+  $('reference-number').value=parts?.[1] || '';
+  $('reference-date').value=parts ? [parts[4].padStart(4,'20'),parts[3].padStart(2,'0'),parts[2].padStart(2,'0')].join('-') : '';
+}
 function projectOverrides(){
   const input={...(state.project?.values || {})};
   const cost=integerValue($('trip-rate'));
   const wallArea=$('wall-area');
-  if(wallArea.validity.valid) input.E35=wallArea.valueAsNumber;
+  const wallHeight=$('wall-height');
+  input.Y1='Общая высота здания, м';
+  input.Z1=wallHeight.validity.valid ? wallHeight.valueAsNumber : null;
+  input.E100=expression('$Z$1',ref(0,'Z1'));
+  if(wallArea.value!=='' && wallArea.validity.valid) input.E35=wallArea.valueAsNumber;
+  else if(input.Z1!==null) input.E35=expression('MAX(0,E36*$Z$1-E101)',
+    ['MAX',0,['-',['*',ref(0,'E36'),ref(0,'Z1')],ref(0,'E101')]]);
   Object.assign(input,{S1:'Стоимость рейса, руб.',T1:cost,T2:'Высота, м',U2:'Количество, шт.',V2:'Сечение, м',W2:'Стоимость, руб.',
     E14:integerValue($('supervision-days')),
     E55:integerValue($('gates')),E56:4,F56:3,E57:integerValue($('windows')),E58:integerValue($('doors'))});
@@ -927,7 +974,9 @@ function projectOverrides(){
   input.F82=expression('IF(E82>0,G82/E82,0)',['IF',['>',ref(0,'E82'),0],['/',ref(0,'G82'),ref(0,'E82')],0]);
   // The report uses the same exact total as the list of heights.
   const changes={0:input,3:{L1:state.project?.city || '',K12:expression("'Калькулятор'!G82",ref(0,'G82'))}};
-  for(const variant of variants) changes[variant.id]={A26:state.project?.reference || '',L26:state.project?.recipient || ''};
+  const {number,date}=referenceFields();
+  const reference=number && date ? 'Исх. № '+number+' от '+date.split('-').reverse().join('.') : '';
+  for(const variant of variants) changes[variant.id]={A26:reference,L26:state.project?.recipient || ''};
   return changes;
 }
 function visibleOfferRows({id,first,base,extra}){
@@ -1076,6 +1125,16 @@ function render() {
   const invalidColumn=firstInvalidColumn();
   const get=calculator(projectOverrides());
   $('wall-area-field').hidden=!variant.editWalls;
+  const wallHeightReady=$('wall-height').validity.valid;
+  let wallAreaHint=wallAreaText;
+  let wallAreaPlaceholder='';
+  if(wallHeightReady && hasSource){
+    const automatic=Math.max(0,get(0,'E36')*get(0,'Z1')-get(0,'E101'));
+    wallAreaPlaceholder=natural.format(automatic);
+    wallAreaHint='По формуле: '+wallAreaPlaceholder+' м². '+wallAreaText;
+  }
+  $('wall-area').placeholder=wallAreaPlaceholder;
+  $('wall-area-help').textContent=wallAreaHint;
   $('source-panel').dataset.loaded=String(hasSource);
   $('source-loaded').hidden=!hasSource;
   $('active-source').textContent=state.project?.filename || '';
@@ -1104,7 +1163,10 @@ async function applyFile(file) {
     $('windows').value=loaded.openings.windows;
     $('doors').value=loaded.openings.doors;
     $('supervision-days').value=sheets[0].values.E14;
-    $('wall-area').value=loaded.values.E35;
+    importReference(loaded.reference);
+    $('wall-height').min=String(loaded.values.E4);
+    $('wall-height').value=loaded.totalHeight ?? '';
+    $('wall-area').value='';
     $('trip-rate').value=defaultTripRate;
     const count=state.files.filter(Boolean).length;
     setStatus('Эскизы: '+count+' из 4. Заполните высоту и количество колонн.'+(loaded.usedProjectDefault ? ' Стоимость раздела КМ взята из расчётной формы.' : ''));
@@ -1113,7 +1175,7 @@ async function applyFile(file) {
     if(sequence===importSequence) setStatus(error.message,'error');
   }
 }
-for(const id of [...fields,'wall-area']) $(id).addEventListener('input',schedule);
+for(const id of [...fields,'wall-height','wall-area','reference-number','reference-date']) $(id).addEventListener('input',schedule);
 $('add-column').addEventListener('click',()=>addColumn(true));
 $('source').addEventListener('change',e=>{
   applyFile(e.currentTarget.files[0]);
@@ -1149,14 +1211,22 @@ function validOutput(pdf=false) {
     }
     return false;
   }
-  const wallArea=$('wall-area');
-  if((!pdf || currentVariant().editWalls) && !wallArea.validity.valid) {
+  const {number,date}=referenceFields();
+  if((number || $('reference-date').value || $('reference-date').validity.badInput) && (!number || !date)) {
+    setStatus('Укажите исходящий номер и корректную дату КП.','error');
+    const input=$(number ? 'reference-date' : 'reference-number');
+    input.focus();input.reportValidity();
+    return false;
+  }
+  const wallHeight=$('wall-height'), wallArea=$('wall-area');
+  const invalidWall=[wallHeight,wallArea].find(input=>!input.validity.valid);
+  if((!pdf || currentVariant().editWalls) && invalidWall) {
     if(!currentVariant().editWalls) {
       selected=variants.findIndex(variant=>variant.editWalls);
       render();
     }
-    setStatus('Укажите площадь стен в квадратных метрах.','error');
-    wallArea.focus();wallArea.reportValidity();
+    setStatus(invalidWall===wallHeight ? 'Укажите общую высоту здания по эскизу, в метрах. Она не может быть ниже высоты до фермы.' : 'Проверьте площадь стен в квадратных метрах.','error');
+    invalidWall.focus();invalidWall.reportValidity();
     return false;
   }
   const invalid=fields.map($).find(input=>!input.validity.valid);
