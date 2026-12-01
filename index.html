@@ -101,7 +101,7 @@ label.check{display:flex;align-items:flex-start;gap:8px;margin-block:10px 12px}
  .document{padding:12px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-@page{size:A4;margin:12mm 11mm}
+@page{size:A4;margin:0}
 @media print{
  :root,body{background:white}
  .no-print,.skip-link{display:none!important}
@@ -212,8 +212,11 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
  .offer-company,.offer-location,.offer-meta,.offer-ref{font-size:11px}
  .offer-meta dl div{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 }
-@page{size:A4;margin:16mm 13mm 12mm}
+/* Нулевые поля страницы: браузер не печатает колонтитулы (адрес, дату, заголовок).
+   Отступы задаются внутренними полями документа и повторяются на каждой странице. */
+@page{size:A4;margin:0}
 @media print{
+ .document{padding:16mm 13mm 12mm;box-decoration-break:clone;-webkit-box-decoration-break:clone}
  .document{font-size:8.3pt;line-height:1.17}
  .offer-top .doc-logo{max-width:42mm}
  .document .offer-banner{font-size:9.5pt;padding:2.3mm 1mm}
@@ -980,7 +983,7 @@ function projectOverrides(){
   const changes={0:input,3:{L1:state.project?.city || '',K12:expression("'Калькулятор'!G82",ref(0,'G82'))}};
   const {number,date}=referenceFields();
   const reference=number && date ? 'Исх. № '+number+' от '+date.split('-').reverse().join('.') : '';
-  for(const variant of variants) changes[variant.id]={A26:reference,L26:state.project?.recipient || ''};
+  for(const variant of variants) changes[variant.id]={A26:reference,L26:state.project?.recipient || 'Руководителю'};
   return changes;
 }
 function visibleOfferRows({id,first,base,extra}){
