@@ -610,7 +610,7 @@ async function importOffer(file) {
   },0);
   let trussWeight=weight(truss);
   if(!truss.length) {
-    const start=one(find(x=>x.startsWith('мп-1 ') && x.includes('монтажная пластина')),'МП-1 монтажная пластина');
+    const start=one(find(x=>/^мп-1(?:\s|-)/u.test(x) && x.includes('монтажная пластина')),'МП-1 монтажная пластина');
     const merged=descendants(sheet,'mergeCell').map(n=>attr(n,'ref')).find(x=>x.startsWith('I'+start+':I'));
     if (!merged) throw Error('Не найдена объединённая группа веса металла в колонке I.');
     const end=Number(merged.split(':')[1].slice(1));
