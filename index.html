@@ -651,7 +651,15 @@ async function importOffer(file) {
   },0);
   let trussWeight=weight(truss);
   if(!truss.length) {
-    const start=one(find(x=>/^мп-1(?:\s|-)/u.test(x) && x.includes('монтажная пластина')),'МП-1 монтажная пластина');
+    const plates=find(x=>/^мп-1(?:\s|-)/u.test(x) && x.includes('монтажная пластина'));
+    if(!plates.length){
+      // КП на обычный металлокаркас (фермы, колонны по периметру) — это другая система, пересчитать её в «Кисловодск 2.0» нельзя
+      const steelFrame=find(x=>x.startsWith('металлокаркас')).length || rowNums.some(r=>/^металлический каркас$/u.test(normalize(val(r,1))));
+      throw Error(steelFrame
+        ? 'Это КП на обычный металлический каркас (строка «Металлокаркас кровли»), а не на систему «Кисловодск 2.0». Сервис пересчитывает только КП «Кисловодск 2.0» — с пространственной фермой и монтажными пластинами Мп-1.'
+        : 'В КП не найден вес каркаса «Кисловодск 2.0»: нет ни строки «Пространственная ферма», ни группы «Мп-1 Монтажная пластина».');
+    }
+    const start=one(plates,'МП-1 монтажная пластина');
     const merged=descendants(sheet,'mergeCell').map(n=>attr(n,'ref')).find(x=>x.startsWith('I'+start+':I'));
     if (!merged) throw Error('Не найдена объединённая группа веса металла в колонке I.');
     const end=Number(merged.split(':')[1].slice(1));
